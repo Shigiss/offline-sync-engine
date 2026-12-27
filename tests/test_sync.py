@@ -99,6 +99,27 @@ class SyncTests(unittest.TestCase):
                 self.inbox.report(f"{job}/{index}", job, report, UPLOAD)
             self.assertEqual(self.inbox.decide(job), Decision.DISAGREEMENT)
 
+    def test_conflicting_reports_take_priority_even_before_the_hold_arrives(self):
+        self.inbox.report("A", "job", EARLY, UPLOAD)
+        self.inbox.report("B", "job", LATE, UPLOAD)
+        self.assertEqual(self.inbox.decide("job"), Decision.DISAGREEMENT)
+        self.inbox.hold("job", HOLD)
+        self.assertEqual(self.inbox.decide("job"), Decision.DISAGREEMENT)
+
+    def test_repeated_wall_time_with_distinct_offsets_is_not_a_retry(self):
+        # A local 03:30 occurs twice when a clock falls back by one hour.
+        first = Finish(datetime.fromisoformat("2026-10-25T03:30:00+03:00"), 0)
+        second = Finish(datetime.fromisoformat("2026-10-25T03:30:00+02:00"), 0)
+        hold = datetime.fromisoformat("2026-10-25T01:00:00+00:00")
+        upload = hold + timedelta(hours=2)
+        self.inbox.hold("job", hold)
+        self.inbox.report("A", "job", first, upload)
+        with self.assertRaises(Collision):
+            self.inbox.report("A", "job", second, upload)
+        self.assertEqual(self.inbox.decide("job"), Decision.ACCEPT)
+        self.inbox.report("B", "job", second, upload)
+        self.assertEqual(self.inbox.decide("job"), Decision.DISAGREEMENT)
+
     def test_reconnect_cannot_erase_a_second_devices_evidence(self):
         self.inbox.hold("job", HOLD)
         self.inbox.report("A", "job", EARLY, UPLOAD)
